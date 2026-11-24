@@ -1,0 +1,759 @@
+:root {
+  color-scheme: light dark;
+
+  --text: #0b0b0b;
+  --text-secondary: #52514e;
+  --text-muted: #898781;
+  --bg: #f9f9f7;
+  --surface: #fcfcfb;
+  --border: #e1e0d9;
+  --accent: #0e8162;
+  --accent-bg: rgba(1, 243, 179, 0.14);
+  --accent-border: rgba(1, 243, 179, 0.6);
+  --brand: #01f3b3; /* color corporativo exacto, igual en claro y oscuro */
+  --shadow: rgba(0, 0, 0, 0.1) 0 10px 15px -3px, rgba(0, 0, 0, 0.05) 0 4px 6px -2px;
+
+  --sans: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --text: #ffffff;
+    --text-secondary: #c3c2b7;
+    --text-muted: #898781;
+    --bg: #0d0d0d;
+    --surface: #1a1a19;
+    --border: #2c2c2a;
+    --accent: #01f3b3;
+    --accent-bg: rgba(1, 243, 179, 0.15);
+    --accent-border: rgba(1, 243, 179, 0.55);
+    --shadow: rgba(0, 0, 0, 0.4) 0 10px 15px -3px, rgba(0, 0, 0, 0.25) 0 4px 6px -2px;
+  }
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  height: 100%;
+  font-family: var(--sans);
+  color: var(--text);
+  background: var(--bg);
+}
+
+body {
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+  overflow: hidden;
+}
+
+.topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 14px 20px;
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
+  z-index: 10;
+}
+
+.topbar__text {
+  min-width: 0;
+}
+
+.topbar__logo {
+  height: 18px;
+  width: auto;
+  flex: none;
+}
+
+.topbar h1 {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 600;
+  letter-spacing: -0.2px;
+}
+
+.subtitle {
+  margin: 4px 0 0;
+  font-size: 13px;
+  color: var(--text-secondary);
+}
+
+.formula {
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+main#map {
+  flex: 1;
+  position: relative;
+  background: var(--bg);
+}
+
+.maplibregl-map {
+  background: var(--bg);
+  font-family: var(--sans);
+}
+
+.maplibregl-ctrl-group {
+  border-radius: 0;
+  box-shadow: var(--shadow);
+}
+
+.maplibregl-ctrl-group button {
+  border-radius: 0 !important;
+}
+
+/* todos los controles flotantes del mapa son cuadrados, sin radio de borde */
+
+/* buscador de municipios (geocoder local) */
+/* Los controles van en una sola columna apilada en vez de posicionados uno a
+   uno: con tres piezas (vistas, buscador y umbral) encadenar offsets fijos
+   (top: 16px, top: 70px…) se rompe en cuanto una cambia de alto, y la del
+   umbral crece al envolver su texto de ayuda. */
+.panel-controls {
+  position: absolute;
+  top: 16px;
+  left: 16px;
+  z-index: 820;
+  width: 268px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+
+/* Conmutador de vista: qué variable se pinta */
+.vistas {
+  display: flex;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow);
+}
+
+.vista-btn {
+  flex: 1;
+  padding: 10px 8px;
+  font-family: var(--sans);
+  font-size: 11.5px;
+  font-weight: 500;
+  letter-spacing: 0.2px;
+  color: var(--text-muted);
+  background: transparent;
+  border: 0;
+  border-right: 1px solid var(--border);
+  cursor: pointer;
+  transition: color 0.12s ease, background 0.12s ease;
+}
+
+.vista-btn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+.vista-btn:last-child {
+  border-right: 0;
+}
+
+.vista-btn:hover {
+  color: var(--text);
+}
+
+.vista-btn.is-active {
+  color: var(--text);
+  font-weight: 600;
+  background: var(--accent-bg);
+  box-shadow: inset 0 -2px 0 var(--accent);
+}
+
+.vista-btn:not(.is-active):hover {
+  color: var(--text);
+  background: rgba(127, 127, 127, 0.07);
+}
+
+.geocoder {
+  position: relative;
+  min-width: 0;
+}
+
+
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+
+
+
+
+
+
+
+
+.geocoder__input {
+  width: 100%;
+  padding: 10px 12px;
+  font: inherit;
+  font-size: 14px;
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 0;
+  box-shadow: var(--shadow);
+  outline: none;
+}
+
+.geocoder__input:focus {
+  border-color: var(--accent-border);
+}
+
+.geocoder__results {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  max-height: 320px;
+  overflow-y: auto;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-top: none;
+  box-shadow: var(--shadow);
+  display: none;
+}
+
+.geocoder__results.is-open {
+  display: block;
+}
+
+.geocoder__result {
+  padding: 8px 12px;
+  font-size: 13px;
+  cursor: pointer;
+  border-bottom: 1px solid var(--border);
+}
+
+.geocoder__result:last-child {
+  border-bottom: none;
+}
+
+.geocoder__result:hover,
+.geocoder__result.is-active {
+  background: var(--accent-bg);
+}
+
+.geocoder__result .muni {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.geocoder__result .prov {
+  color: var(--text-muted);
+  margin-left: 6px;
+}
+
+/* popups de municipio: tarjeta cuadrada, sin la flecha triangular por defecto */
+.maplibregl-popup-tip {
+  display: none;
+}
+
+.maplibregl-popup-content {
+  background: var(--surface);
+  color: var(--text);
+  border-radius: 0;
+  border: 1px solid var(--border);
+  border-top: 3px solid var(--brand);
+  box-shadow: var(--shadow);
+  padding: 0;
+  font-family: var(--sans);
+}
+
+.maplibregl-popup-close-button {
+  color: var(--text-muted);
+  font-size: 18px;
+  line-height: 1;
+  width: 26px;
+  height: 26px;
+  border-radius: 0;
+}
+
+.maplibregl-popup-close-button:hover {
+  background: var(--accent-bg);
+  color: var(--text);
+}
+
+.popup {
+  padding: 14px 16px;
+}
+
+.popup__title {
+  margin: 0 0 2px;
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: -0.1px;
+  padding-right: 18px;
+}
+
+.popup__subtitle {
+  margin: 0 0 10px;
+  font-size: 11px;
+  letter-spacing: 0.3px;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+
+.popup__row {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 16px;
+  font-size: 13px;
+  padding: 6px 0;
+  border-top: 1px solid var(--border);
+}
+
+.popup__row:first-of-type {
+  border-top: none;
+}
+
+.popup__row span:first-child {
+  color: var(--text-secondary);
+}
+
+.popup__row span:last-child {
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+}
+
+.popup__pct {
+  color: var(--brand);
+  font-size: 15px;
+}
+
+/* leyenda del mapa (escala de color) */
+.legend {
+  position: absolute;
+  bottom: 24px;
+  left: 16px;
+  z-index: 500;
+  padding: 10px 12px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 0;
+  box-shadow: var(--shadow);
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+.legend__title {
+  font-size: 11px;
+  color: var(--text-muted);
+  margin: 0 0 6px;
+}
+
+.legend__row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 1px 0;
+}
+
+.legend__swatch {
+  width: 14px;
+  height: 14px;
+  border-radius: 0;
+  flex: none;
+}
+
+/* botones para desplegar buscador/filtro y leyenda en móvil; en escritorio
+   los paneles están siempre visibles y estos botones no se muestran */
+.mobile-toggles {
+  display: none;
+}
+
+@media (max-width: 640px) {
+  .panel-controls {
+    width: calc(100% - 32px);
+  }
+  .topbar {
+    flex-direction: column;
+    align-items: center;
+    text-align: center;
+  }
+  .topbar__logo {
+    height: 15px;
+  }
+  .topbar h1 {
+    font-size: 15px;
+  }
+
+  .mobile-toggles {
+    display: flex;
+    gap: 8px;
+    margin-top: 8px;
+    width: 100%;
+  }
+
+  .toggle-btn {
+    flex: 1;
+    padding: 8px 6px;
+    font: inherit;
+    font-size: 12px;
+    font-family: var(--sans);
+    color: var(--text-secondary);
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 0;
+    cursor: pointer;
+  }
+
+  .toggle-btn.is-active {
+    color: var(--text);
+    border-color: var(--accent-border);
+    background: var(--accent-bg);
+  }
+
+  /* paneles colapsados por defecto: solo quedan los botones de arriba */
+  body.controls-collapsed .geocoder {
+    display: none;
+  }
+  body.legend-collapsed .legend {
+    display: none;
+  }
+}
+
+/* --- Vista por sección: piezas nuevas ----------------------------------- */
+
+/* Fuerzas del popup: sigla + porcentaje y, debajo, una barra fina. La barra
+   es codificación secundaria del dato que ya dice el número — con colores de
+   partido que no podemos elegir, cuanta más redundancia, mejor se lee. */
+.popup__ganador {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 12px;
+  margin-bottom: 10px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--border);
+}
+
+.popup__ganador-label {
+  font-size: 10.5px;
+  letter-spacing: 0.4px;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+
+.popup__ganador-valor {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text);
+  text-align: right;
+}
+
+/* Tabla de fuerzas del popup. Rejilla de tres columnas (sigla, % y
+   diferencia) con los números alineados a la derecha y tabulares, para que
+   las cifras de dos secciones distintas se puedan comparar de un vistazo. */
+.popup__tabla {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 10px 0 2px;
+}
+
+.popup__tabla thead th {
+  padding: 0 0 5px;
+  font-size: 9.5px;
+  font-weight: 600;
+  letter-spacing: 0.5px;
+  text-transform: uppercase;
+  color: var(--text-muted);
+  text-align: right;
+  border-bottom: 1px solid var(--border);
+  white-space: nowrap;
+}
+
+.popup__tabla thead th:first-child {
+  text-align: left;
+}
+
+.popup__tabla tbody th {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 0 0;
+  font-size: 12.5px;
+  font-weight: 500;
+  text-align: left;
+}
+
+.popup__tabla tbody td {
+  padding: 7px 0 0 10px;
+  font-size: 12.5px;
+  text-align: right;
+  vertical-align: baseline;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.popup__swatch {
+  width: 9px;
+  height: 9px;
+  flex: none;
+}
+
+.popup__swatch--grande {
+  width: 11px;
+  height: 11px;
+  display: inline-block;
+  vertical-align: baseline;
+}
+
+.popup__siglas {
+  min-width: 0;
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.popup__pct {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.popup__dif {
+  color: var(--text-secondary);
+}
+
+/* La barra ocupa su propia fila para no competir con las cifras por el ancho */
+.popup__fila-barra td {
+  padding: 4px 0 0;
+}
+
+.popup__barra {
+  height: 3px;
+  background: var(--border);
+}
+
+.popup__barra i {
+  display: block;
+  height: 100%;
+}
+
+/* Deltas: el signo y el color dicen lo mismo, a propósito — el color solo no
+   vale (daltonismo) y el signo solo se lee peor de un vistazo. */
+.delta {
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+}
+
+.delta--sube {
+  color: #0e8162;
+}
+
+.delta--baja {
+  color: #c0392b;
+}
+
+.delta--igual,
+.delta--nd {
+  color: var(--text-muted);
+  font-weight: 400;
+}
+
+@media (prefers-color-scheme: dark) {
+  .delta--sube {
+    color: #35d6a6;
+  }
+  .delta--baja {
+    color: #ff7b6b;
+  }
+}
+
+/* Vuelco de la sección respecto a la convocatoria anterior */
+.popup__vuelco,
+.popup__mantiene {
+  margin: 8px 0 0;
+  padding: 6px 8px;
+  font-size: 11px;
+  line-height: 1.35;
+}
+
+.popup__vuelco {
+  color: var(--text);
+  background: var(--accent-bg);
+  border-left: 2px solid var(--accent);
+}
+
+.popup__mantiene {
+  color: var(--text-muted);
+  padding-left: 0;
+}
+
+.popup__vacio {
+  margin: 10px 0;
+  font-size: 12.5px;
+  font-style: italic;
+  color: var(--text-muted);
+}
+
+.popup__pie {
+  margin: 12px 0 0;
+  padding-top: 8px;
+  border-top: 1px solid var(--border);
+  font-size: 10.5px;
+  line-height: 1.45;
+  color: var(--text-muted);
+}
+
+/* Leyenda: la etiqueta manda y el recuento de secciones va recesivo */
+.legend {
+  max-width: 230px;
+}
+
+.legend__label {
+  flex: 1;
+  min-width: 0;
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.legend__extra {
+  flex: none;
+  font-size: 10.5px;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.legend__note {
+  margin: 8px 0 0;
+  padding-top: 7px;
+  border-top: 1px solid var(--border);
+  font-size: 10px;
+  line-height: 1.4;
+  color: var(--text-muted);
+}
+
+@media (max-width: 640px) {
+  .legend {
+    max-width: calc(100% - 32px);
+  }
+}
+
+/* --- Aviso de datos simulados ------------------------------------------- */
+/* Franja fija bajo la cabecera. No es un toast que se cierra ni un
+   paréntesis en la leyenda: mientras el mapa pinte cifras inventadas, tiene
+   que decirlo donde no se pueda pasar por alto. */
+.aviso-simulado {
+  flex: none;
+  padding: 8px 20px;
+  font-size: 12px;
+  line-height: 1.4;
+  color: #7a3e00;
+  background: #fff4d6;
+  border-bottom: 1px solid #e8c877;
+  z-index: 9;
+}
+
+.aviso-simulado strong {
+  letter-spacing: 0.2px;
+  text-transform: uppercase;
+  font-size: 11px;
+}
+
+@media (prefers-color-scheme: dark) {
+  .aviso-simulado {
+    color: #ffd79a;
+    background: #3a2a06;
+    border-bottom-color: #6b5312;
+  }
+}
+
+/* --- Filas de dato suelto del popup ------------------------------------- */
+.popup__row-valor {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 7px;
+}
+
+@media (max-width: 640px) {
+  .aviso-simulado {
+    padding: 7px 14px;
+    font-size: 11px;
+  }
+}
+
+/* --- Conmutador de convocatoria ----------------------------------------- */
+/* Separado del conmutador de vista a propósito: son dos ejes distintos (qué
+   año y qué variable) y mezclarlos en una sola fila de cuatro botones haría
+   creer que son excluyentes entre sí. */
+.conmutador {
+  display: flex;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow);
+}
+
+.conv-btn {
+  flex: 1;
+  padding: 9px 8px;
+  font-family: var(--sans);
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.3px;
+  color: var(--text-muted);
+  background: transparent;
+  border: 0;
+  border-right: 1px solid var(--border);
+  cursor: pointer;
+  transition: color 0.12s ease, background 0.12s ease;
+}
+
+.conv-btn:last-child {
+  border-right: 0;
+}
+
+.conv-btn:not(.is-active):hover {
+  color: var(--text);
+  background: rgba(127, 127, 127, 0.07);
+}
+
+.conv-btn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+.conv-btn.is-active {
+  color: #04150f;
+  background: var(--brand);
+}
+
+@media (prefers-color-scheme: dark) {
+  .conv-btn.is-active {
+    color: #04150f;
+  }
+}
+
+.popup__pie--simulado {
+  color: #8a5a00;
+}
+
+@media (prefers-color-scheme: dark) {
+  .popup__pie--simulado {
+    color: #ffd79a;
+  }
+}

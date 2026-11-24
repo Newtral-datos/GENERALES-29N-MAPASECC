@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Resultados del 29N calle a calle</title>
+    <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@3/dist/maplibre-gl.css" />
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body class="controls-collapsed legend-collapsed">
+    <header class="topbar">
+      <div class="topbar__text">
+        <h1>Resultados del 29N calle a calle</h1>
+        <p class="subtitle">
+          Resultados al Congreso en las <strong>secciones censales</strong> de España
+          <span id="subtitle-conv" class="subtitle__conv"></span>
+        </p>
+      </div>
+      <img src="img/logo_newtral.png" alt="Newtral" class="topbar__logo" />
+      <div class="mobile-toggles">
+        <button id="controls-toggle" class="toggle-btn" type="button">Buscar</button>
+        <button id="legend-toggle" class="toggle-btn" type="button">Leyenda</button>
+      </div>
+    </header>
+
+    <!-- Aviso de datos simulados. Lo enciende map.js leyendo `simulado` de
+         data/meta.json: mientras esté puesto, ninguna cifra del mapa es un
+         resultado, y eso tiene que verse sin tener que buscarlo. -->
+    <div id="aviso-simulado" class="aviso-simulado" hidden>
+      <strong>Datos simulados.</strong>
+      <span id="aviso-simulado-texto"></span>
+    </div>
+
+    <main id="map">
+      <div class="panel-controls">
+        <div class="conmutador" role="group" aria-label="Convocatoria">
+          <button class="conv-btn is-active" type="button" data-conv="actual">29N</button>
+          <button class="conv-btn" type="button" data-conv="anterior">23J</button>
+        </div>
+
+        <div class="vistas" role="group" aria-label="Qué se pinta en el mapa">
+          <button class="vista-btn is-active" type="button" data-vista="ganador">
+            Más votado
+          </button>
+          <button class="vista-btn" type="button" data-vista="participacion">
+            Participación
+          </button>
+        </div>
+
+        <div class="geocoder">
+          <label class="sr-only" for="geocoder-input">Buscar municipio</label>
+          <input
+            id="geocoder-input"
+            class="geocoder__input"
+            type="text"
+            placeholder="Buscar municipio…"
+            autocomplete="off"
+          />
+          <ul id="geocoder-results" class="geocoder__results"></ul>
+        </div>
+      </div>
+    </main>
+
+    <div id="legend" class="legend"></div>
+
+    <script src="https://unpkg.com/pmtiles@3/dist/pmtiles.js"></script>
+    <script src="https://unpkg.com/maplibre-gl@3/dist/maplibre-gl.js"></script>
+    <script src="map.js"></script>
+  </body>
+</html>

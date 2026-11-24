@@ -1,0 +1,5 @@
+# Temporales de la escritura atómica de los JSON del pipeline
+datos/*.json.tmp
+
+.DS_Store
+README.md

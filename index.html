@@ -13,7 +13,6 @@
         <h1>Resultados del 29N calle a calle</h1>
         <p class="subtitle">
           Resultados al Congreso en las <strong>secciones censales</strong> de España
-          <span id="subtitle-conv" class="subtitle__conv"></span>
         </p>
       </div>
       <img src="img/logo_newtral.png" alt="Newtral" class="topbar__logo" />
@@ -24,18 +23,23 @@
     </header>
 
     <!-- Aviso de datos simulados. Lo enciende map.js leyendo `simulado` de
-         data/meta.json: mientras esté puesto, ninguna cifra del mapa es un
-         resultado, y eso tiene que verse sin tener que buscarlo. -->
-    <div id="aviso-simulado" class="aviso-simulado" hidden>
-      <strong>Datos simulados.</strong>
-      <span id="aviso-simulado-texto"></span>
+         datos/meta.json: mientras esté puesto, ninguna cifra del mapa es un
+         resultado, y eso tiene que verse sin tener que buscarlo. El estado de
+         "aún no hay resultados" NO sale aquí: el mapa en gris se ve solo, y lo
+         explican la leyenda y el popup. -->
+    <div id="aviso" class="aviso" hidden>
+      <strong id="aviso-titulo"></strong>
+      <span id="aviso-texto"></span>
     </div>
 
     <main id="map">
       <div class="panel-controls">
         <div class="conmutador" role="group" aria-label="Convocatoria">
           <button class="conv-btn is-active" type="button" data-conv="actual">29N</button>
-          <button class="conv-btn" type="button" data-conv="anterior">23J</button>
+          <!-- Los dos rótulos los reescribe map.js con los de datos/meta.json
+               en cuanto arranca. Se dejan puestos para que no haya un parpadeo
+               de botones vacíos, así que tienen que coincidir con la metadata. -->
+          <button class="conv-btn" type="button" data-conv="anterior">2023</button>
         </div>
 
         <div class="vistas" role="group" aria-label="Qué se pinta en el mapa">

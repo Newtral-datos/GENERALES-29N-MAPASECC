@@ -269,12 +269,18 @@ main#map {
   display: none;
 }
 
+/* El filete de 3px de la cabecera lleva **el color del partido más votado** en
+   esa sección, que lo pone `map.js` en `--filete-popup` al abrir el popup. Es
+   el mismo color con el que está pintado el polígono que acabas de pulsar, así
+   que la tarjeta y el mapa dicen lo mismo sin que haya que leer nada. El teal
+   corporativo es el respaldo para cuando no hay ganador que enseñar (sección
+   sin datos), y entonces va el gris de "sin datos". */
 .maplibregl-popup-content {
   background: var(--surface);
   color: var(--text);
   border-radius: 0;
   border: 1px solid var(--border);
-  border-top: 3px solid var(--brand);
+  border-top: 3px solid var(--filete-popup, var(--brand));
   box-shadow: var(--shadow);
   padding: 0;
   font-family: var(--sans);
@@ -314,18 +320,27 @@ main#map {
   color: var(--text-muted);
 }
 
+/* Participación, censo y votos válidos. **Una sola línea, encima de la
+   primera**, que es la frontera entre "quién ha ganado aquí" y "los datos de
+   la sección". Antes cada fila llevaba la suya: con el carril de las barras y
+   las cabeceras de tabla salían nueve rayas grises horizontales en una tarjeta
+   de 280 px, y la retícula pesaba más que las cifras. El contraste entre la
+   etiqueta recesiva y el número en negrita ya separa una fila de la siguiente;
+   lo que hacía falta marcar era el cambio de tipo de contenido, y eso es una
+   raya, no tres. */
 .popup__row {
   display: flex;
   justify-content: space-between;
   align-items: baseline;
   gap: 16px;
   font-size: 13px;
-  padding: 6px 0;
-  border-top: 1px solid var(--border);
+  padding: 5px 0;
 }
 
 .popup__row:first-of-type {
-  border-top: none;
+  margin-top: 10px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border);
 }
 
 .popup__row span:first-child {
@@ -335,11 +350,6 @@ main#map {
 .popup__row span:last-child {
   font-variant-numeric: tabular-nums;
   font-weight: 600;
-}
-
-.popup__pct {
-  color: var(--brand);
-  font-size: 15px;
 }
 
 /* leyenda del mapa (escala de color) */
@@ -439,14 +449,15 @@ main#map {
 /* Fuerzas del popup: sigla + porcentaje y, debajo, una barra fina. La barra
    es codificación secundaria del dato que ya dice el número — con colores de
    partido que no podemos elegir, cuanta más redundancia, mejor se lee. */
+/* Sin raya debajo: la de la cabecera de la tabla cae 20 px más abajo y las dos
+   juntas eran dos fronteras para un solo cambio de contenido. El hueco basta. */
 .popup__ganador {
   display: flex;
   justify-content: space-between;
   align-items: baseline;
   gap: 12px;
-  margin-bottom: 10px;
-  padding-bottom: 8px;
-  border-bottom: 1px solid var(--border);
+  margin-bottom: 4px;
+  padding-bottom: 2px;
 }
 
 .popup__ganador-label {
@@ -542,9 +553,15 @@ main#map {
   padding: 4px 0 0;
 }
 
+/* **El carril va transparente, no gris.** Era el peor de los grises del popup
+   y no por su tono: con un partido al 5 %, el 95 % restante del carril es una
+   raya gris que cruza la tarjeta de lado a lado, justo debajo de su fila — se
+   lee como un separador de contenido y no lo es. Y el carril tampoco aporta
+   nada: la referencia del 100 % es el ancho de la tarjeta, que ya está ahí.
+   Sin él solo se ve el trozo de color, que es el dato. */
 .popup__barra {
   height: 3px;
-  background: var(--border);
+  background: transparent;
 }
 
 .popup__barra i {
@@ -582,24 +599,29 @@ main#map {
   }
 }
 
-/* Vuelco de la sección respecto a la convocatoria anterior */
+/* Vuelco de la sección respecto a la convocatoria anterior.
+
+   **En prosa, no en recuadro.** Iba en una caja de fondo teal claro con un
+   filete de 2px a la izquierda, que es el tic de interfaz generada que el
+   AGENTS.md prohíbe expresamente — y encima añadía un cuarto bloque con borde
+   a una tarjeta que ya tenía demasiadas rayas. Ahora las dos variantes son una
+   línea de texto: el vuelco en tinta plena porque es el hallazgo, y el
+   "también fue el más votado" recesivo porque es la confirmación de lo que ya
+   dice la fila de arriba. La diferencia de peso hace el trabajo que hacía la
+   caja. El `<strong>` del nombre del partido lo pone el HTML del popup. */
 .popup__vuelco,
 .popup__mantiene {
-  margin: 8px 0 0;
-  padding: 6px 8px;
+  margin: 7px 0 0;
   font-size: 11px;
   line-height: 1.35;
 }
 
 .popup__vuelco {
   color: var(--text);
-  background: var(--accent-bg);
-  border-left: 2px solid var(--accent);
 }
 
 .popup__mantiene {
   color: var(--text-muted);
-  padding-left: 0;
 }
 
 .popup__vacio {
@@ -658,25 +680,30 @@ main#map {
 /* Franja fija bajo la cabecera. No es un toast que se cierra ni un
    paréntesis en la leyenda: mientras el mapa pinte cifras inventadas, tiene
    que decirlo donde no se pueda pasar por alto. */
-.aviso-simulado {
+/* --- Faldón de datos simulados ------------------------------------------ */
+/* Ámbar porque es una advertencia de verdad: hay números en pantalla que no
+   son resultados. Es el único caso que se lleva este faldón — "aún no hay
+   datos" no lo usa, porque ahí no hay ninguna cifra que nadie pueda tomar por
+   buena y el gris del mapa ya lo dice. */
+.aviso {
   flex: none;
   padding: 8px 20px;
   font-size: 12px;
   line-height: 1.4;
+  z-index: 9;
   color: #7a3e00;
   background: #fff4d6;
   border-bottom: 1px solid #e8c877;
-  z-index: 9;
 }
 
-.aviso-simulado strong {
+.aviso strong {
   letter-spacing: 0.2px;
   text-transform: uppercase;
   font-size: 11px;
 }
 
 @media (prefers-color-scheme: dark) {
-  .aviso-simulado {
+  .aviso {
     color: #ffd79a;
     background: #3a2a06;
     border-bottom-color: #6b5312;
@@ -691,7 +718,7 @@ main#map {
 }
 
 @media (max-width: 640px) {
-  .aviso-simulado {
+  .aviso {
     padding: 7px 14px;
     font-size: 11px;
   }

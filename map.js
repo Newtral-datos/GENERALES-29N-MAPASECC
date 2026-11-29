@@ -158,6 +158,16 @@ const etiquetaConv = () =>
 const esSimulada = () =>
   convActual === "actual" ? meta.simulado : meta.simuladoAnterior;
 
+// Tres estados distintos, y conviene no confundirlos porque cada uno quiere su
+// mensaje: **sin datos** es que esa convocatoria todavía no tiene resultados
+// (el mapa entero en gris, que es como se publica antes de que el Ministerio
+// sirva los ficheros por mesa); **simulada** es que las cifras existen pero
+// están inventadas; y una sección suelta sin pareja es un desajuste del
+// seccionado. Decir "sin resultados en 29N" por el seccionado cuando lo que
+// pasa es que aún no se ha contado manda a buscar un fallo que no existe.
+const sinDatos = (clave = convActual) =>
+  Boolean(clave === "actual" ? meta.sinDatos : meta.sinDatosAnterior);
+
 // El color sale del estado de la feature, donde `aplicarEstado()` ya lo ha
 // dejado resuelto. El `coalesce` cubre dos casos a la vez con el gris de "sin
 // datos": la sección que no existe en esta convocatoria y el instante entre
@@ -177,6 +187,30 @@ function pintarLeyenda() {
     (vistaActual === "ganador" ? "Partido más votado" : "Participación sobre censo") +
     ` — ${etiquetaConv()}`;
   el.appendChild(titulo);
+
+  // Una convocatoria sin resultados no tiene nada que explicar: ni marcas
+  // ganadoras ni tramos de participación. Enseñar la rampa de todas formas
+  // invitaría a leer en el mapa unos colores que no están en pantalla, así que
+  // la leyenda se reduce al único color que sí se ve y lo dice en prosa.
+  if (sinDatos()) {
+    const total = geometria?.secciones;
+    el.appendChild(
+      filaLeyenda(
+        meta.grisSinDatos,
+        "Sin datos todavía",
+        total ? `${fmt.format(total)} secc.` : undefined
+      )
+    );
+
+    const espera = document.createElement("p");
+    espera.className = "legend__note";
+    espera.textContent =
+      `El Ministerio publica el recuento por mesa —de donde sale la sección censal— ` +
+      `al cerrar el escrutinio, no durante la noche. Pulsa ${meta.convocatoriaAnterior} ` +
+      `para ver el mapa con resultados.`;
+    el.appendChild(espera);
+    return;
+  }
 
   if (vistaActual === "ganador") {
     // Cada convocatoria tiene su propio catálogo de marcas ganadoras: en 23J
@@ -263,11 +297,33 @@ function popupHtml(props) {
   const conv = etiquetaConv();
   const s = seccion(props.cusec);
 
+  // La sección puede no tener datos por dos motivos muy distintos, y el pie
+  // tiene que decir el que toca: o esa convocatoria no tiene resultados
+  // todavía (el mapa entero está en gris), o es esta sección la que no tiene
+  // pareja en el seccionado del INE. Mandar a mirar el seccionado cuando lo
+  // que falta es el escrutinio es mandar a buscar un fallo que no existe.
   if (!s) {
+    const cabecera = `
+        <p class="popup__title">${props.muni || "Sección"}</p>
+        <p class="popup__subtitle">${props.prov} — sección ${props.cusec}</p>`;
+
+    if (sinDatos()) {
+      return `
+      <div class="popup">
+        ${cabecera}
+        <p class="popup__vacio">Aún no hay resultados de ${conv}</p>
+        <p class="popup__pie">
+          La sección censal se agrega desde el recuento por mesa, que el
+          Ministerio publica al cerrar el escrutinio. Hasta entonces el mapa de
+          ${conv} está en gris. Los resultados de
+          ${meta.convocatoriaAnterior} ya se pueden consultar con el conmutador.
+        </p>
+      </div>`;
+    }
+
     return `
       <div class="popup">
-        <p class="popup__title">${props.muni || "Sección"}</p>
-        <p class="popup__subtitle">${props.prov} — sección ${props.cusec}</p>
+        ${cabecera}
         <p class="popup__vacio">Sin resultados en ${conv}</p>
         <p class="popup__pie">
           El seccionado del mapa es del INE 2025. Las secciones que se crearon,
@@ -490,17 +546,27 @@ function limitarAlejamiento(map) {
   });
 }
 
-// El aviso de datos simulados depende de la convocatoria que se esté viendo:
-// el 29N es inventado mientras no haya envío real, pero 23J son resultados de
-// verdad y ahí el aviso sería falso.
+// El faldón avisa de una sola cosa: que las cifras que se ven están
+// **inventadas**. Depende de la convocatoria, porque el 29N puede ser simulado
+// mientras 2023 son resultados reales y ahí el aviso sería falso.
+//
+// Y no se usa para "aún no hay resultados", que es el otro estado posible: ahí
+// no hay ni una cifra en pantalla que nadie pueda tomar por buena —el mapa
+// entero está en gris, que se ve solo—, y un faldón permanente desde días
+// antes de la jornada acaba siendo mobiliario que nadie lee. Eso se dice en la
+// leyenda y en el popup, que es donde el lector está mirando cuando le surge
+// la pregunta.
 function actualizarAviso() {
-  const aviso = document.getElementById("aviso-simulado");
+  const aviso = document.getElementById("aviso");
+
   if (!esSimulada()) {
     aviso.hidden = true;
     document.body.classList.remove("con-aviso");
     return;
   }
-  document.getElementById("aviso-simulado-texto").textContent =
+
+  document.getElementById("aviso-titulo").textContent = "Datos simulados.";
+  document.getElementById("aviso-texto").textContent =
     `Las cifras de ${meta.convocatoria} están generadas a partir de los resultados reales ` +
     `de ${meta.convocatoriaAnterior} para poder probar el mapa y su comparador. No son ` +
     `resultados. Pulsa ${meta.convocatoriaAnterior} para ver datos reales.`;
@@ -542,9 +608,9 @@ async function main() {
   // que se pulse su botón.
   await cargarDatos("actual");
 
-  document.getElementById("subtitle-conv").textContent = meta.convocatoriaAnterior
-    ? `— ${meta.convocatoria}, comparado con ${meta.convocatoriaAnterior}`
-    : `— ${meta.convocatoria}`;
+  // El subtítulo no lleva coletilla de convocatoria: el conmutador está a la
+  // vista y ya dice en qué año estás, así que repetirlo arriba era una segunda
+  // voz diciendo lo mismo.
 
   // Las etiquetas del conmutador salen de la propia metadata: si mañana la
   // convocatoria anterior pasa a ser otra, no hay que tocar el HTML.
@@ -659,10 +725,23 @@ async function main() {
   });
 
   map.on("click", "secciones-fill", (e) => {
-    new maplibregl.Popup(POPUP_OPTIONS)
+    const props = e.features[0].properties;
+    const popup = new maplibregl.Popup(POPUP_OPTIONS)
       .setLngLat(e.lngLat)
-      .setHTML(popupHtml(e.features[0].properties))
+      .setHTML(popupHtml(props))
       .addTo(map);
+
+    // El filete de 3px de la cabecera, con el color del partido más votado en
+    // esta sección: el mismo con el que está pintado el polígono que se acaba
+    // de pulsar, así que la tarjeta y el mapa concuerdan sin leer nada. En un
+    // empate `color` ya es el gris neutro —igual que el relleno—, y sin datos
+    // va el gris de "sin datos". Se pone en el elemento del popup y no en el
+    // HTML porque el borde vive en `.maplibregl-popup-content`, que lo crea
+    // MapLibre; la variable CSS hereda hasta ahí.
+    const s = seccion(props.cusec);
+    popup
+      .getElement?.()
+      ?.style.setProperty("--filete-popup", s ? s.color : meta.grisSinDatos);
   });
 
   map.on("load", () => {

@@ -2,14 +2,16 @@
 //
 // Dos vistas sobre la misma capa de tiles:
 //
-//   "ganador"       — categórica. Los colores son los de cada partido, que no
-//                     son una paleta que podamos elegir: el PP es azul y el
-//                     PSOE rojo, se salgan o no de la banda de luminosidad que
-//                     pide el skill `dataviz`. Lo que sí está en nuestra mano,
-//                     y es lo que se hace aquí, es (1) el filete neutro que
-//                     separa polígonos minúsculos y (2) la codificación
-//                     secundaria: leyenda siempre visible y popup con siglas,
-//                     para que la identidad nunca dependa solo del color.
+//   "ganador"       — categórica **en el tono** y secuencial **en la
+//                     intensidad**: el tono dice quién gana y lo oscuro que
+//                     está dice con qué porcentaje. Los tonos no son una paleta
+//                     que podamos elegir: el PP es azul y el PSOE rojo, se
+//                     salgan o no de la banda de luminosidad que pide el skill
+//                     `dataviz`. Lo que sí está en nuestra mano, y es lo que se
+//                     hace aquí, es (1) el filete neutro que separa polígonos
+//                     minúsculos y (2) la codificación secundaria: leyenda
+//                     siempre visible y popup con siglas, para que la identidad
+//                     nunca dependa solo del color.
 //   "participacion" — secuencial de un solo tono (el teal de Newtral,
 //                     claro → oscuro), escalonada por cuantiles porque la
 //                     participación tiene colas largas y un reparto lineal
@@ -37,6 +39,140 @@ const RAMPA_PARTICIPACION = [
   "#0e8162",
   "#0e4335",
 ];
+
+// --- Intensidad del ganador -------------------------------------------------
+//
+// El tono es del partido y la intensidad es su porcentaje: un azul pálido es un
+// PP que gana con el 28 % y un azul pleno es un PP que pasa del 50. Antes las
+// dos cosas se pintaban igual, y "gana el PP" en una sección donde saca el 27 %
+// de los votos con cuatro listas detrás no es el mismo dato que una mayoría
+// absoluta.
+//
+// Los cortes son **fijos y compartidos por las dos convocatorias**, igual que
+// la escala de participación: si cada año tuviera los suyos, el mismo tono
+// significaría porcentajes distintos y el conmutador dejaría de servir para
+// comparar. No son cuantiles a propósito, porque hay un umbral que sí significa
+// algo —el 50 %, mayoría absoluta de la sección— y un cuantil lo partiría por
+// donde caiga el reparto de ese año. Con estos tres cortes los cuatro tramos
+// salen además razonablemente poblados en las dos: 22/35/30/13 % de las
+// secciones en 2026 y 13/34/37/16 % en 2023.
+const INTENSIDAD_CORTES = [33, 40, 50];
+
+// Cuatro pasos y no más: son escalones de luminosidad dentro de un mismo tono,
+// y a cinco los adyacentes dejan de distinguirse a tamaño de sección censal.
+const INTENSIDAD_PASOS = 4;
+
+// La ventana de luminosidad de la rampa, en OKLab.
+//
+// `TOPE_OSCURO` es lo que resuelve el problema de los colores de partido
+// claros: el paso más oscuro es el color de la marca tal cual **si su
+// luminosidad ya está en 0,60 o por debajo** —PP, PSOE, Junts, PNV, Podemos y
+// Sumar lo cumplen, que son los que pintan el 99 % del mapa—, y para los que no
+// (el amarillo de CCa, el naranja de ERC, el lima de Bildu) la rampa se desliza
+// hacia abajo para tener recorrido. Un amarillo no tiene versión oscura que
+// siga pareciendo amarillo, así que esos tonos se oscurecen un poco respecto a
+// su color de marca; el tono se conserva exacto y las siglas siguen con su
+// color literal en el popup y en la leyenda de la tabla.
+//
+// `SPAN` sale de medir: 0,27 de luminosidad repartidos en cuatro pasos dan
+// ΔE ≈ 9 entre adyacentes para **todos** los partidos, por encima del umbral
+// de 8 del skill `dataviz`. Y es la misma distancia en todos, así que "más
+// oscuro" significa lo mismo en el azul que en el rojo.
+const TOPE_OSCURO = 0.6;
+const SPAN = 0.27;
+// Los pasos claros pierden saturación, pero menos que luminosidad: bajarla a la
+// par deja pasteles grises que se confunden entre partidos y con el gris de
+// "sin datos".
+const BAJADA_CHROMA = 0.45;
+
+const srgbALineal = (c) => (c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4));
+const linealASrgb = (c) => (c <= 0.0031308 ? c * 12.92 : 1.055 * Math.pow(c, 1 / 2.4) - 0.055);
+
+// Por qué OKLab y no aclarar en HSL o mezclar con blanco en RGB: las dos cosas
+// giran el tono (el rojo del PSOE aclarado en HSL se va al naranja) y dan pasos
+// de tamaño perceptivo distinto en cada tono, que es justo lo que no puede
+// pasar si lo oscuro va a leerse como una cifra.
+function hexAOklab(hex) {
+  const n = parseInt(hex.slice(1), 16);
+  const r = srgbALineal(((n >> 16) & 255) / 255);
+  const g = srgbALineal(((n >> 8) & 255) / 255);
+  const b = srgbALineal((n & 255) / 255);
+  const l = Math.cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b);
+  const m = Math.cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b);
+  const s = Math.cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b);
+  return [
+    0.2104542553 * l + 0.793617785 * m - 0.0040720468 * s,
+    1.9779984951 * l - 2.428592205 * m + 0.4505937099 * s,
+    0.0259040371 * l + 0.7827717662 * m - 0.808675766 * s,
+  ];
+}
+
+function oklabARgbLineal(L, a, b) {
+  const l = (L + 0.3963377774 * a + 0.2158037573 * b) ** 3;
+  const m = (L - 0.1055613458 * a - 0.0638541728 * b) ** 3;
+  const s = (L - 0.0894841775 * a - 1.291485548 * b) ** 3;
+  return [
+    4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s,
+    -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s,
+    -0.0041960863 * l - 0.7034186147 * m + 1.707614701 * s,
+  ];
+}
+
+// Un OKLCh puede caer fuera de sRGB (pasa con los verdes y amarillos
+// saturados). Se baja la saturación hasta que el color existe, que **conserva
+// el tono**; recortar canal a canal, que es lo que hace el navegador solo, lo
+// gira — y aquí el tono es la identidad del partido.
+function oklchAHex(L, C, h) {
+  let c = C;
+  let rgb = oklabARgbLineal(L, c * Math.cos(h), c * Math.sin(h));
+  const dentro = () => rgb.every((v) => v >= -0.001 && v <= 1.001);
+  for (let i = 0; i < 40 && !dentro(); i++) {
+    c *= 0.94;
+    rgb = oklabARgbLineal(L, c * Math.cos(h), c * Math.sin(h));
+  }
+  return (
+    "#" +
+    rgb
+      .map((v) => Math.round(255 * linealASrgb(Math.max(0, Math.min(1, v)))))
+      .map((v) => Math.max(0, Math.min(255, v)).toString(16).padStart(2, "0"))
+      .join("")
+  );
+}
+
+// Los cuatro pasos de un partido, del más claro al más oscuro. Se cachea porque
+// esto se pregunta una vez por sección —36.760 veces— y hay 16 marcas
+// ganadoras: sin caché son 147.000 conversiones de color al aplicar el estado.
+const rampas = new Map();
+
+function rampaPartido(hex) {
+  let r = rampas.get(hex);
+  if (r) return r;
+  const [L, a, b] = hexAOklab(hex);
+  const C = Math.hypot(a, b);
+  const h = Math.atan2(b, a);
+  const base = Math.min(L, TOPE_OSCURO);
+  r = [];
+  for (let i = 0; i < INTENSIDAD_PASOS; i++) {
+    const t = (INTENSIDAD_PASOS - 1 - i) / (INTENSIDAD_PASOS - 1); // i=0 → el claro
+    r.push(oklchAHex(base + SPAN * t, C * (1 - BAJADA_CHROMA * t), h));
+  }
+  rampas.set(hex, r);
+  return r;
+}
+
+function tramoIntensidad(pct) {
+  let i = 0;
+  while (i < INTENSIDAD_CORTES.length && pct >= INTENSIDAD_CORTES[i]) i++;
+  return i;
+}
+
+// Color con el que se pinta el polígono. Sin porcentaje —no debería pasar, pero
+// el dato puede venir a `null`— se usa el color de marca sin modular: el tono
+// es el dato que sí se tiene, y un tramo inventado diría un porcentaje falso.
+function colorGanador(hex, pct) {
+  if (pct == null) return hex;
+  return rampaPartido(hex)[tramoIntensidad(pct)];
+}
 
 // Cuántas marcas se nombran en la leyenda antes de agrupar el resto. El mapa
 // lo deciden dos colores —PP y PSOE se llevan el 94 % de las secciones—, así
@@ -101,9 +237,19 @@ function seccion(cusec, clave = convActual) {
   const s = d.secciones[cusec];
   if (!s) return null;
   const [gi, par, cen, val, emp, top] = s;
+  // `pctGanador` es el porcentaje de la marca que gana, que es lo que modula la
+  // intensidad del relleno. Viene como primer elemento del top (el agregador lo
+  // ordena por votos), pero se busca por índice en vez de darlo por hecho: si
+  // algún día el orden cambia, esto pinta el tramo equivocado sin avisar.
+  const delGanador = top.find(([pi]) => pi === gi) || top[0];
+  const pctGanador = delGanador ? delGanador[1] : null;
   return {
     ganador: d.partidos[gi][0],
     color: d.partidos[gi][1],
+    // El color de marca sin modular (`color`) sigue siendo el de las siglas; el
+    // del polígono (`colorMapa`) lleva ya la intensidad del porcentaje.
+    colorMapa: colorGanador(d.partidos[gi][1], pctGanador),
+    pctGanador,
     participacion: par,
     censo: cen,
     validos: val,
@@ -145,9 +291,11 @@ function aplicarEstado(map, clave) {
   const objetivo = { source: "secciones", sourceLayer: "secciones", id: null };
   for (const cusec in d.secciones) {
     const s = d.secciones[cusec];
+    const top = s[5];
+    const delGanador = top.find(([pi]) => pi === s[0]) || top[0];
     objetivo.id = cusec;
     map.setFeatureState(objetivo, {
-      c: d.partidos[s[0]][1],
+      c: colorGanador(d.partidos[s[0]][1], delGanador ? delGanador[1] : null),
       cp: colorParticipacion(s[1]),
     });
   }
@@ -220,12 +368,19 @@ function pintarLeyenda() {
     const cabeza = marcas.slice(0, MARCAS_EN_LEYENDA);
     const cola = marcas.slice(MARCAS_EN_LEYENDA);
 
-    cabeza.forEach((m) => el.appendChild(filaLeyenda(m.color, m.siglas, `${fmt.format(m.secciones)} secc.`)));
+    // La muestra de cada marca es su rampa entera, no un color plano: es la
+    // única forma de que se lea que lo oscuro es el porcentaje y no otro
+    // partido. Encima va la escala de tramos, una sola vez y alineada con las
+    // cuatro celdas, que es lo que pone cifra a la intensidad.
+    el.appendChild(escalaIntensidad());
+    cabeza.forEach((m) =>
+      el.appendChild(filaLeyenda(rampaPartido(m.color), m.siglas, `${fmt.format(m.secciones)} secc.`))
+    );
 
     if (cola.length) {
       const secciones = cola.reduce((suma, m) => suma + m.secciones, 0);
       el.appendChild(
-        filaLeyenda("#9AA0A6", `Otras (${cola.length})`, `${fmt.format(secciones)} secc.`)
+        filaLeyenda(rampaPartido("#9AA0A6"), `Otras (${cola.length})`, `${fmt.format(secciones)} secc.`)
       );
     }
   } else {
@@ -250,26 +405,50 @@ function pintarLeyenda() {
     );
   }
 
-  const nota = document.createElement("p");
-  nota.className = "legend__note";
-  nota.textContent =
-    vistaActual === "ganador"
-      ? `Porcentajes sobre ${meta.denominadorPct}. El seccionado es del INE 2025.`
-      : // La escala es la misma en las dos convocatorias a propósito: si cada
-        // una tuviera la suya, el mismo tono significaría cosas distintas y el
-        // conmutador dejaría de servir para comparar.
-        `Censo de escrutinio más C.E.R.E. Misma escala en ${meta.convocatoria} y ${meta.convocatoriaAnterior}.`;
-  el.appendChild(nota);
+  // La vista de ganador va sin nota: el encabezado ya dice que la intensidad es
+  // el % del ganador, la tira lo enseña y el popup da la cifra exacta de la
+  // sección, así que un párrafo repitiendo los cortes solo robaba sitio al
+  // mapa. Decisión editorial del 30/11/2026 — los cortes están en el README.
+  if (vistaActual !== "ganador") {
+    const nota = document.createElement("p");
+    nota.className = "legend__note";
+    // La escala es la misma en las dos convocatorias a propósito: si cada una
+    // tuviera la suya, el mismo tono significaría cosas distintas y el
+    // conmutador dejaría de servir para comparar.
+    nota.textContent =
+      `Censo de escrutinio más C.E.R.E. Misma escala en ${meta.convocatoria} y ${meta.convocatoriaAnterior}.`;
+    el.appendChild(nota);
+  }
 }
 
+// `color` es un hex (una muestra plana, como en la rampa de participación o en
+// la fila de "sin datos") o un array de hex, y entonces la muestra es una tira
+// de celdas: una por tramo de intensidad, de más claro a más pleno.
 function filaLeyenda(color, etiqueta, extra) {
   const fila = document.createElement("div");
   fila.className = "legend__row";
+  const muestra = Array.isArray(color)
+    ? `<span class="legend__swatch legend__swatch--rampa">` +
+      color.map((c) => `<i style="background:${c}"></i>`).join("") +
+      `</span>`
+    : `<span class="legend__swatch" style="background:${color}"></span>`;
   fila.innerHTML =
-    `<span class="legend__swatch" style="background:${color}"></span>` +
+    muestra +
     `<span class="legend__label">${etiqueta}</span>` +
     (extra ? `<span class="legend__extra">${extra}</span>` : "");
   return fila;
+}
+
+// El encabezado que dice qué significa la tira de cuatro celdas. Va en prosa y
+// no como un eje con las cifras encima de cada celda: la tira mide 56 px y los
+// cuatro rótulos ("menos de 33 %", "33-40"…) no caben debajo sin falsear la
+// alineación, que en una leyenda es peor que no ponerlos. Las cifras exactas
+// van en la nota del pie, y el porcentaje de la sección concreta en el popup.
+function escalaIntensidad() {
+  const el = document.createElement("p");
+  el.className = "legend__escala";
+  el.textContent = "Intensidad: % del ganador";
+  return el;
 }
 
 // Diferencia en puntos respecto a la convocatoria anterior.
@@ -732,8 +911,10 @@ async function main() {
       .addTo(map);
 
     // El filete de 3px de la cabecera, con el color del partido más votado en
-    // esta sección: el mismo con el que está pintado el polígono que se acaba
-    // de pulsar, así que la tarjeta y el mapa concuerdan sin leer nada. En un
+    // esta sección **y su intensidad** (`colorMapa`, no el color de marca): es
+    // exactamente el del polígono que se acaba de pulsar, así que la tarjeta y
+    // el mapa concuerdan sin leer nada —y es lo que permite encontrar en la
+    // leyenda el tramo en el que cae esta sección—. En un
     // empate `color` ya es el gris neutro —igual que el relleno—, y sin datos
     // va el gris de "sin datos". Se pone en el elemento del popup y no en el
     // HTML porque el borde vive en `.maplibregl-popup-content`, que lo crea
@@ -741,7 +922,7 @@ async function main() {
     const s = seccion(props.cusec);
     popup
       .getElement?.()
-      ?.style.setProperty("--filete-popup", s ? s.color : meta.grisSinDatos);
+      ?.style.setProperty("--filete-popup", s ? s.colorMapa : meta.grisSinDatos);
   });
 
   map.on("load", () => {

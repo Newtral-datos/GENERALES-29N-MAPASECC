@@ -599,23 +599,217 @@ function popupHtml(props) {
     </div>`;
 }
 
-// Buscador local sobre el índice de municipios: no depende de un geocoder
-// externo, así desambigua los nombres repetidos en varias provincias y solo
-// encuentra lo que el mapa tiene de verdad.
+// --- Buscador ---------------------------------------------------------------
+//
+// Dos fuentes, y el orden en pantalla es fijo:
+//
+//   "Direcciones" — calles y portales, de **CartoCiudad (IGN)**, el callejero
+//                   oficial. Es una llamada a un servicio de terceros, que es
+//                   el cambio de fondo: hasta el 30/11 el buscador era solo
+//                   local y el mapa no pedía nada a nadie. Lo que se gana es lo
+//                   que el titular promete —"calle a calle"—, porque buscar
+//                   "Madrid" en un mapa de 3,3 millones de habitantes no lleva
+//                   a ninguna parte.
+//   "Municipios"  — el índice local (`datos/indice-municipios.json`). Se queda,
+//                   y de primero en el código: es instantáneo, no sale de la
+//                   página, trae el bbox de cada municipio —así el encuadre es
+//                   el del municipio entero y no un punto— y solo encuentra lo
+//                   que el mapa tiene de verdad. Es además la red de seguridad:
+//                   si el IGN no contesta, el buscador sigue sirviendo.
+//
+// Por qué CartoCiudad y no Nominatim: es el callejero oficial español (IGN),
+// responde con `Access-Control-Allow-Origin: *` —así que vale desde un sitio
+// estático, sin servidor propio ni clave—, y la política de uso de Nominatim
+// prohíbe expresamente el autocompletado al teclear, que es justo esto.
+//
+// Dos cosas que hay que saber antes de tocarlo:
+//
+// - **Lo que el lector teclea sale de la página** y llega a los servidores del
+//   IGN. Es inevitable en un geocoder remoto, pero conviene saberlo y está
+//   dicho en el README y en la atribución del mapa.
+// - **El servicio devuelve dos cosas en dos llamadas**: `candidates` da la
+//   lista pero con `lat`/`lng` a 0 en calles y municipios, y las coordenadas
+//   solo llegan con `find` del candidato elegido. O sea: una petición mientras
+//   se teclea (con freno y cancelable) y otra al pulsar un resultado. No hay
+//   forma de hacerlo en una.
+const CARTOCIUDAD = "https://www.cartociudad.es/geocoder/api/geocoder";
+
+// Mínimo de letras para salir a la red. Dos bastan para filtrar el índice
+// local, que es gratis; para el remoto son cuatro, porque "ca" devuelve ruido y
+// cada tecla sería una petición al IGN.
+const MIN_LOCAL = 2;
+const MIN_REMOTO = 4;
+
+// Freno al teclear: 280 ms es el hueco entre palabras de alguien escribiendo
+// una dirección. Sin él, "serrano 10" son diez peticiones.
+const FRENO_MS = 280;
+
+// Qué tipos de CartoCiudad se enseñan. `portal` es un número de calle y
+// `callejero` una vía entera; lo demás —`Municipio` y `poblacion`, que ya los
+// da el índice local con bbox, y `toponimo` y `expendeduria`, que son negocios
+// y estancos— es ruido para este mapa: buscando "gran via, bilbao" el servicio
+// contesta con cuatro clínicas y un estanco antes que con la calle.
+const TIPOS_DIRECCION = new Set(["portal", "callejero"]);
+
+const RESULTADOS_DIRECCION = 6;
+const RESULTADOS_MUNICIPIO = 6;
+
+// Sin tildes y en minúsculas, para comparar lo que se teclea con lo que
+// devuelven las dos fuentes: nadie escribe "Alcalà de Xivert" con el acento
+// puesto, y el índice local y CartoCiudad no coinciden ni en eso.
+const normalizar = (s) =>
+  (s || "")
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "");
+
+// CartoCiudad devuelve el callejero en MAYÚSCULAS ("CALLE SERRANO 10"), y una
+// lista entera a voces no se lee. Se pasa a caja baja con inicial, dejando en
+// minúscula las partículas y respetando los números y las siglas de una letra.
+const PARTICULAS = new Set(["de", "del", "la", "las", "lo", "los", "el", "y", "da", "do", "dos", "i"]);
+
+function bonito(texto) {
+  return (texto || "")
+    .toLowerCase()
+    .split(/(\s+|\/)/)
+    .map((p, i) => {
+      if (!p.trim() || /^\d/.test(p)) return p;
+      if (i > 0 && PARTICULAS.has(p)) return p;
+      return p.charAt(0).toUpperCase() + p.slice(1);
+    })
+    .join("");
+}
+
+// El `address` de `candidates` ya trae el municipio pegado detrás ("CALLE
+// SERRANO 10, Madrid"), y la segunda línea del resultado lo repite. Se quita.
+function sinMunicipio(address, muni) {
+  const cola = `, ${muni}`;
+  return address.endsWith(cola) ? address.slice(0, -cola.length) : address;
+}
+
+// El orden que devuelve CartoCiudad no sirve tal cual: "calle serrano 10,
+// madrid" contesta con cuatro portales de la calle Serrans de València antes
+// que con el de Madrid. Así que se reordena aquí con lo único que el servicio
+// no mira y nosotros sí tenemos: el municipio y la provincia que el lector ha
+// escrito en la propia consulta.
+function puntuar(r, q) {
+  let p = 0;
+  if (r.muni && q.includes(normalizar(r.muni))) p += 3;
+  if (r.province && q.includes(normalizar(r.province))) p += 2;
+  // Si la consulta lleva un número, lo que se busca es un portal concreto.
+  if (r.type === "portal") p += /\d/.test(q) ? 2 : 1;
+  return p;
+}
+
 function buscador(map, indice) {
   const input = document.getElementById("geocoder-input");
   const lista = document.getElementById("geocoder-results");
   const buscables = indice.map((m) => ({
     ...m,
-    busca: `${m.municipio} ${m.provincia}`.toLowerCase(),
+    busca: normalizar(`${m.municipio} ${m.provincia}`),
   }));
+
+  let pendiente = null; // temporizador del freno
+  let enVuelo = null; // AbortController de la petición en curso
+  let marcador = null; // la chincheta del último resultado localizado
 
   function cerrar() {
     lista.classList.remove("is-open");
     lista.innerHTML = "";
   }
 
-  function ir(m) {
+  // Se cancela la petición anterior en vez de dejarla correr: si no, la
+  // respuesta de "serran" puede llegar después que la de "serrano 10" y pintar
+  // la lista de la consulta vieja sobre la nueva.
+  function abortar() {
+    if (enVuelo) enVuelo.abort();
+    enVuelo = null;
+  }
+
+  async function pedir(ruta, params, señal) {
+    const url = `${CARTOCIUDAD}/${ruta}?${new URLSearchParams(params)}`;
+    const res = await fetch(url, { signal: señal });
+    if (!res.ok) throw new Error(`CartoCiudad ${res.status}`);
+    // `find` devuelve un objeto y `candidates` un array: se normaliza a lista.
+    const d = await res.json();
+    return Array.isArray(d) ? d : [d];
+  }
+
+  // Deja el mapa encima de lo que se ha buscado y **abre la ficha de la
+  // sección**, que es el dato que el lector venía a ver: sin esto, buscar su
+  // calle le deja mirando un polígono que todavía tiene que acertar a pulsar.
+  function aterrizar(lngLat, caja) {
+    if (caja) {
+      map.fitBounds(caja, { maxZoom: 16, padding: 64, duration: 700 });
+    } else {
+      map.flyTo({ center: lngLat, zoom: 16, duration: 700 });
+    }
+
+    if (marcador) marcador.remove();
+    marcador = new maplibregl.Marker({ color: "#0e8162" }).setLngLat(lngLat).addTo(map);
+
+    // Hay que esperar a que la cámara llegue y los tiles de esa zona estén
+    // dibujados: `queryRenderedFeatures` solo ve lo que hay pintado, así que
+    // preguntar antes del `idle` devuelve vacío y no abriría ninguna ficha.
+    //
+    // Con red de seguridad por tiempo, y no es paranoia: si se elige **la misma
+    // dirección dos veces**, la cámara ya está ahí, el mapa no se mueve y el
+    // `idle` no vuelve a dispararse nunca — la ficha no se abriría y parecería
+    // que el segundo clic no hace nada. El cerrojo impide que se abran dos.
+    let abierta = false;
+    const abrir = () => {
+      if (abierta) return;
+      abierta = true;
+      const punto = map.project(lngLat);
+      const encontradas = map.queryRenderedFeatures(punto, { layers: ["secciones-fill"] });
+      if (!encontradas.length) return;
+      const props = encontradas[0].properties;
+      const popup = new maplibregl.Popup(POPUP_OPTIONS)
+        .setLngLat(lngLat)
+        .setHTML(popupHtml(props))
+        .addTo(map);
+      const s = seccion(props.cusec);
+      popup
+        .getElement?.()
+        ?.style.setProperty("--filete-popup", s ? s.colorMapa : meta.grisSinDatos);
+    };
+
+    map.once("idle", abrir);
+    setTimeout(abrir, 1500);
+  }
+
+  // Bbox de una geometría WKT de CartoCiudad. Una calle es una
+  // MULTILINESTRING y **puede cruzar varias secciones censales**, así que se
+  // encuadra entera en vez de caer en un punto cualquiera de ella; un portal es
+  // un POINT y entonces no hay caja y se vuela al punto. Se saca con una
+  // expresión regular sobre los pares de coordenadas: no hace falta entender el
+  // tipo de geometría para quedarse con sus extremos.
+  function cajaDe(wkt) {
+    if (!wkt || wkt.startsWith("POINT")) return null;
+    const nums = wkt.match(/-?\d+\.?\d*\s+-?\d+\.?\d*/g);
+    if (!nums || nums.length < 2) return null;
+    let [x0, y0, x1, y1] = [Infinity, Infinity, -Infinity, -Infinity];
+    for (const par of nums) {
+      const [x, y] = par.split(/\s+/).map(Number);
+      x0 = Math.min(x0, x);
+      y0 = Math.min(y0, y);
+      x1 = Math.max(x1, x);
+      y1 = Math.max(y1, y);
+    }
+    return [
+      [x0, y0],
+      [x1, y1],
+    ];
+  }
+
+  function recoger() {
+    cerrar();
+    input.value = "";
+    document.body.classList.add("controls-collapsed");
+    document.getElementById("controls-toggle")?.classList.remove("is-active");
+  }
+
+  function irAMunicipio(m) {
     map.fitBounds(
       [
         [m.bbox[0], m.bbox[1]],
@@ -623,28 +817,141 @@ function buscador(map, indice) {
       ],
       { maxZoom: 13, padding: 48, duration: 700 }
     );
-    cerrar();
-    input.value = "";
-    document.body.classList.add("controls-collapsed");
-    document.getElementById("controls-toggle")?.classList.remove("is-active");
+    recoger();
+  }
+
+  // Segunda llamada: `candidates` no trae coordenadas de calles ni municipios
+  // (vienen a 0,0), así que el punto se pide con `find` del candidato elegido.
+  async function irADireccion(r, fila) {
+    fila.classList.add("is-cargando");
+    try {
+      const [d] = await pedir("find", { q: r.address, id: r.id, type: r.type });
+      if (!d || d.lat == null || d.lng == null) throw new Error("sin coordenadas");
+      recoger();
+      aterrizar([d.lng, d.lat], cajaDe(d.geom));
+    } catch (e) {
+      fila.classList.remove("is-cargando");
+      fila.classList.add("is-error");
+      // Sin coordenadas no hay nada que enseñar, y moverse a un sitio
+      // equivocado es peor que no moverse: se dice y se deja la lista abierta.
+      fila.innerHTML = `<span class="geocoder__aviso">No se ha podido localizar esta dirección</span>`;
+    }
+  }
+
+  function filaResultado(principal, secundario, alPulsar) {
+    const li = document.createElement("li");
+    li.className = "geocoder__result";
+    li.innerHTML =
+      `<span class="muni">${principal}</span>` +
+      (secundario ? `<span class="prov">${secundario}</span>` : "");
+    li.addEventListener("click", () => alPulsar(li));
+    lista.appendChild(li);
+    return li;
+  }
+
+  function filaTexto(clase, texto) {
+    const li = document.createElement("li");
+    li.className = `geocoder__${clase}`;
+    li.textContent = texto;
+    lista.appendChild(li);
+    return li;
+  }
+
+  // Un solo sitio que pinta la lista entera, y **siempre en el mismo orden**:
+  // direcciones arriba, municipios abajo. Las direcciones tardan lo que tarde
+  // el IGN, así que mientras llegan ocupan su hueco con un "Buscando…": si se
+  // insertaran al llegar, la lista daría un salto justo cuando el lector va a
+  // pulsar y acabaría abriendo otra cosa.
+  function pintar(direcciones, municipios, estadoRemoto) {
+    lista.innerHTML = "";
+
+    if (estadoRemoto === "buscando") {
+      filaTexto("grupo", "Direcciones");
+      filaTexto("estado", "Buscando en el callejero…");
+    } else if (estadoRemoto === "error") {
+      filaTexto("grupo", "Direcciones");
+      filaTexto("estado", "El callejero del IGN no responde ahora mismo");
+    } else if (direcciones.length) {
+      filaTexto("grupo", "Direcciones");
+      for (const r of direcciones) {
+        filaResultado(
+          bonito(sinMunicipio(r.address, r.muni)),
+          `${r.muni}${r.province && r.province !== r.muni ? ` · ${r.province}` : ""}`,
+          (fila) => irADireccion(r, fila)
+        );
+      }
+    }
+
+    if (municipios.length) {
+      filaTexto("grupo", "Municipios");
+      for (const m of municipios) {
+        filaResultado(m.municipio, m.provincia, () => irAMunicipio(m));
+      }
+    }
+
+    // "Sin resultados" solo cuando las dos fuentes han contestado y ninguna
+    // tiene nada: mientras el IGN está en vuelo hay un "Buscando…" en su sitio,
+    // y decir "sin resultados" ahí sería mentir durante 300 ms.
+    if (!direcciones.length && !municipios.length && estadoRemoto === null) {
+      filaTexto("estado", "Sin resultados");
+    }
+    lista.classList.toggle("is-open", lista.children.length > 0);
+  }
+
+  async function buscar(bruto) {
+    const q = normalizar(bruto);
+    if (q.length < MIN_LOCAL) {
+      abortar();
+      return cerrar();
+    }
+
+    const municipios = buscables.filter((m) => m.busca.includes(q)).slice(0, RESULTADOS_MUNICIPIO);
+
+    if (q.length < MIN_REMOTO) return pintar([], municipios, null);
+
+    abortar();
+    pintar([], municipios, "buscando");
+
+    const ctrl = new AbortController();
+    enVuelo = ctrl;
+    try {
+      // Se piden más de los que se enseñan porque al filtrar tipos y reordenar
+      // se cae más de la mitad: con limite 6, "gran via bilbao" se quedaba sin
+      // una sola calle después de tirar las clínicas y el estanco.
+      const crudos = await pedir("candidates", { q: bruto, limit: 15 }, ctrl.signal);
+      if (ctrl !== enVuelo) return; // llegó una respuesta vieja: se tira
+      const direcciones = crudos
+        .filter((r) => TIPOS_DIRECCION.has(r.type) && r.address)
+        .map((r, i) => ({ r, i, p: puntuar(r, q) }))
+        .sort((a, b) => b.p - a.p || a.i - b.i)
+        .slice(0, RESULTADOS_DIRECCION)
+        .map((x) => x.r);
+      // Que no haya direcciones **no** es un error del servicio: pasa con
+      // cualquier texto que no sea una calle. El bloque de direcciones
+      // desaparece y los municipios se quedan; el aviso de "no responde" se
+      // reserva para cuando de verdad ha fallado la petición.
+      pintar(direcciones, municipios, null);
+    } catch (e) {
+      if (e.name === "AbortError") return;
+      // El mapa no se cae porque el IGN esté caído: se dice en la lista y los
+      // municipios siguen ahí, que es el buscador que había antes del 30/11.
+      if (ctrl === enVuelo) pintar([], municipios, "error");
+    }
   }
 
   input.addEventListener("input", () => {
-    const q = input.value.trim().toLowerCase();
-    if (q.length < 2) return cerrar();
+    const bruto = input.value.trim();
+    clearTimeout(pendiente);
+    // El índice local es gratis, así que responde sin esperar al freno; el
+    // freno solo afecta a la petición al IGN, que es lo que hay que racionar.
+    pendiente = setTimeout(() => buscar(bruto), bruto.length < MIN_REMOTO ? 0 : FRENO_MS);
+  });
 
-    const encontrados = buscables.filter((m) => m.busca.includes(q)).slice(0, 8);
-    if (!encontrados.length) return cerrar();
-
-    lista.innerHTML = "";
-    encontrados.forEach((m) => {
-      const li = document.createElement("li");
-      li.className = "geocoder__result";
-      li.innerHTML = `<span class="muni">${m.municipio}</span><span class="prov">${m.provincia}</span>`;
-      li.addEventListener("click", () => ir(m));
-      lista.appendChild(li);
-    });
-    lista.classList.add("is-open");
+  // Enter abre el primer resultado, que es lo que hace cualquiera que escriba
+  // su dirección y no vaya a coger el ratón; Escape cierra sin tocar el mapa.
+  input.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") return cerrar();
+    if (e.key === "Enter") lista.querySelector(".geocoder__result")?.click();
   });
 
   document.addEventListener("click", (e) => {
@@ -808,7 +1115,11 @@ async function main() {
           type: "raster",
           tiles: [BASEMAP_URL],
           tileSize: 256,
-          attribution: "Tiles &copy; Esri · Seccionado INE 2025 · Resultados Ministerio del Interior",
+          // CartoCiudad va citado porque el IGN lo pide y porque el lector
+          // tiene derecho a saber a quién llega lo que escribe en el buscador.
+          attribution:
+            "Tiles &copy; Esri · Seccionado INE 2025 · Resultados Ministerio del Interior · " +
+            "Direcciones: CartoCiudad (IGN)",
         },
         secciones: {
           type: "vector",

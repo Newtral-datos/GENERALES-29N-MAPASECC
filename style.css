@@ -112,7 +112,8 @@ main#map {
 
 /* todos los controles flotantes del mapa son cuadrados, sin radio de borde */
 
-/* buscador de municipios (geocoder local) */
+/* buscador: calles y portales del callejero del IGN (CartoCiudad) + índice
+   local de municipios, en dos bloques con cabecera */
 /* Los controles van en una sola columna apilada en vez de posicionados uno a
    uno: con tres piezas (vistas, buscador y umbral) encadenar offsets fijos
    (top: 16px, top: 70px…) se rompe en cuanto una cambia de alto, y la del
@@ -262,6 +263,61 @@ main#map {
 .geocoder__result .prov {
   color: var(--text-muted);
   margin-left: 6px;
+}
+
+/* Cabecera de bloque: "Direcciones" (el callejero del IGN) y "Municipios" (el
+   índice local). Existe porque las dos fuentes responden a velocidades muy
+   distintas —una es un fetch y la otra un filtro en memoria— y sin el rótulo la
+   lista parece una sola cosa que se reordena sola. No es pulsable. */
+.geocoder__grupo {
+  padding: 7px 12px 4px;
+  font-size: 9.5px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
+}
+
+/* "Buscando en el callejero…", "El callejero del IGN no responde", "Sin
+   resultados". Ocupa el sitio del bloque de direcciones mientras llega la
+   respuesta para que la lista no dé un salto bajo el cursor. */
+.geocoder__estado {
+  padding: 8px 12px;
+  font-size: 12px;
+  color: var(--text-muted);
+  border-bottom: 1px solid var(--border);
+}
+
+.geocoder__estado:last-child,
+.geocoder__grupo:last-child {
+  border-bottom: none;
+}
+
+/* Una dirección necesita dos líneas: la vía y el portal arriba, el municipio y
+   la provincia debajo. Puestas en la misma línea, "Calle de la Constitución 1"
+   y "Sevilla · Sevilla" no caben en los 268px del panel. */
+.geocoder__result .muni {
+  display: block;
+}
+
+.geocoder__result .prov {
+  display: block;
+  margin-left: 0;
+  margin-top: 1px;
+  font-size: 11.5px;
+}
+
+/* El resultado pulsado se queda esperando la segunda llamada (`find`, la que
+   trae las coordenadas): tiene que verse que se ha registrado el clic. */
+.geocoder__result.is-cargando {
+  opacity: 0.55;
+  cursor: progress;
+}
+
+.geocoder__aviso {
+  color: var(--text-muted);
+  font-size: 12px;
 }
 
 /* popups de municipio: tarjeta cuadrada, sin la flecha triangular por defecto */

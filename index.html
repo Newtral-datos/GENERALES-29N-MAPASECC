@@ -51,13 +51,18 @@
           </button>
         </div>
 
+        <!-- El buscador tiene dos fuentes: el callejero del IGN (CartoCiudad)
+             para calles y portales, y el índice local de municipios, que es
+             instantáneo y sigue funcionando si el IGN no responde. Lo que se
+             teclea sale de la página hacia los servidores del IGN; ver el
+             README del pipeline. -->
         <div class="geocoder">
-          <label class="sr-only" for="geocoder-input">Buscar municipio</label>
+          <label class="sr-only" for="geocoder-input">Buscar calle, portal o municipio</label>
           <input
             id="geocoder-input"
             class="geocoder__input"
             type="text"
-            placeholder="Buscar municipio…"
+            placeholder="Buscar calle o municipio…"
             autocomplete="off"
           />
           <ul id="geocoder-results" class="geocoder__results"></ul>
